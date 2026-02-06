@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบพิมพ์เกียรติบัตรอัตโนมัติ - โรงเรียนนราสิกขาลัย</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt, Sarabun, Chakra Petch, Mali -->
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@300;400;600&family=Mali:wght@300;400;600&family=Prompt:wght@300;400;600&family=Sarabun:wght@300;400;600&display=swap" rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- SweetAlert2 -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'sans-serif'],
+                        sarabun: ['Sarabun', 'sans-serif'],
+                        chakra: ['Chakra Petch', 'sans-serif'],
+                        mali: ['Mali', 'cursive'],
+                    },
+                    colors: {
+                        nara: {
+                            blue: '#002147', // กรมท่า
+                            gold: '#C5A059', // ทอง
+                            white: '#FFFFFF'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Prompt', sans-serif; background-color: #f3f4f6; }
+        .nara-gradient { background: linear-gradient(135deg, #002147 0%, #003366 100%); }
+        .gold-text { color: #C5A059; }
+        
+        /* A4 Landscape Ratio for Editor */
+        .a4-landscape {
+            width: 100%;
+            aspect-ratio: 297/210;
+            position: relative;
+            background-color: white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        /* --- EDITOR STYLES (Fixed A4 Pixel Dimension) --- */
+        #tpl-editor-wrapper {
+            width: 100%;
+            padding-bottom: 70.7%; /* Aspect Ratio 297/210 */
+            position: relative;
+            background: #e5e7eb;
+            border: 1px solid #ccc;
+            overflow: hidden;
+        }
+
+        .a4-paper-canvas {
+            width: 1123px;
+            height: 794px;
+            position: absolute;
+            top: 0;
+            left: 0;
+            background-color: white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transform-origin: top left;
+        }
+
+        /* Draggable Elements */
+        .draggable-item {
+            position: absolute;
+            cursor: move;
+            border: 1px dashed transparent;
+            padding: 4px;
+            white-space: nowrap;
+            transform: translate(-50%, -50%);
+            user-select: none;
+            z-index: 10;
+            min-width: 50px;
+            text-align: center; /* Default alignment */
+        }
+        .draggable-item:hover {
+            border-color: #9ca3af;
+        }
+        .draggable-item.active {
+            border: 2px solid #3b82f6;
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+        
+        /* Toolbar */
+        #editor-toolbar {
+            transition: all 0.3s;
+            opacity: 0.5;
+            pointer-events: none;
+        }
+        #editor-toolbar.enabled {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* --- BATCH PRINT STYLES --- */
+        #batch-print-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            width: 100%; 
+        }
+
+        .print-page {
+            width: 1123px;  
+            height: 794px;
+            position: relative;
+            background-color: white;
+            overflow: hidden;
+            margin-bottom: 20px;
+            box-shadow: 0 0 15px rgba(0,0,0,0.2);
+            page-break-after: always; 
+            transform-origin: top center;
+        }
+        
+        .print-element {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+            z-index: 10;
+        }
+
+        @media print {
+            @page { size: A4 landscape; margin: 0; }
+            body * { visibility: hidden; }
+            #batch-print-content, #batch-print-content * { visibility: visible; }
+            #batch-print-overlay {
+                position: absolute; left: 0; top: 0; width: 100%; height: auto;
+                background: white; z-index: 9999; display: block !important; overflow: visible;
+            }
+            #batch-print-content { display: block; padding: 0; width: 100%; }
+            .print-page {
+                box-shadow: none; margin: 0; border: none; page-break-after: always;
+                transform: none !important; width: 100% !important; height: 100% !important;
+            }
+            .no-print { display: none !important; }
+            .print-mode-text-only .cert-bg { opacity: 0 !important; }
+            .print-mode-full .cert-bg { opacity: 1 !important; }
+        }
+
+        .loader {
+            border: 3px solid #f3f3f3; border-radius: 50%; border-top: 3px solid #C5A059;
+            width: 20px; height: 20px; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+    <!-- Navbar -->
+    <nav id="navbar" class="hidden bg-nara-blue text-white shadow-lg sticky top-0 z-50 no-print">
+        <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center space-x-3">
+                <img src="https://www.ns.ac.th/wp-content/uploads/2024/12/cropped-logo-sq.png" class="h-10 w-auto" alt="Logo">
+                <div>
+                    <h1 class="font-bold text-lg hidden md:block">โรงเรียนนราสิกขาลัย</h1>
+                    <p class="text-xs text-nara-gold" id="user-role-display">บทบาท: ผู้เยี่ยมชม</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-4">
+                <span id="user-name-display" class="hidden md:inline font-medium"></span>
+                <button onclick="logout()" class="text-white hover:text-nara-gold transition"><i class="fas fa-sign-out-alt fa-lg"></i></button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div id="app" class="container mx-auto p-4 no-print">
+        
+        <!-- LOGIN SECTION -->
+        <section id="login-section" class="flex flex-col items-center justify-center min-h-[90vh]">
+            <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md border-t-4 border-nara-gold">
+                <div class="text-center mb-6">
+                    <img src="https://www.ns.ac.th/wp-content/uploads/2024/12/cropped-logo-sq.png" class="h-24 mx-auto mb-4" alt="Logo">
+                    <h2 class="text-2xl font-bold text-nara-blue">เข้าสู่ระบบ</h2>
+                    <p class="text-gray-500 text-sm">ระบบพิมพ์เกียรติบัตรกิจกรรมอัตโนมัติ</p>
+                </div>
+                <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-gray-700 text-sm font-bold mb-2">ชื่อผู้ใช้</label>
+                        <input type="text" id="username" class="w-full px-4 py-2 border rounded-lg bg-gray-50" required>
+                    </div>
+                    <div class="relative">
+                        <label class="block text-gray-700 text-sm font-bold mb-2">รหัสผ่าน</label>
+                        <input type="password" id="password" class="w-full px-4 py-2 border rounded-lg bg-gray-50" required>
+                        <i class="fas fa-eye absolute right-3 top-9 text-gray-400 cursor-pointer" onclick="togglePassword('password')"></i>
+                    </div>
+                    <div class="flex items-center justify-between text-sm">
+                        <label class="flex items-center text-gray-600"><input type="checkbox" id="remember-me" class="mr-2 text-nara-blue"> จำรหัสผ่าน</label>
+                    </div>
+                    <button type="submit" id="btn-login" class="w-full bg-nara-blue text-white font-bold py-2 px-4 rounded-lg flex justify-center items-center gap-2">
+                        <span>เข้าสู่ระบบ</span><div class="loader hidden" id="login-loader"></div>
+                    </button>
+                </form>
+                <div class="mt-6 text-center">
+                    <button onclick="showRegister()" class="text-nara-gold hover:underline text-sm">ลงทะเบียนการใช้งานใหม่</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- REGISTER SECTION -->
+        <section id="register-section" class="hidden flex flex-col items-center justify-center min-h-[90vh]">
+            <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md border-t-4 border-nara-blue">
+                <h2 class="text-2xl font-bold text-nara-blue mb-6 text-center">ลงทะเบียนสมาชิก</h2>
+                <form id="register-form" onsubmit="handleRegister(event)" class="space-y-3">
+                    <input type="text" id="reg-fullname" placeholder="ชื่อ-นามสกุล" class="w-full p-2 border rounded" required>
+                    <input type="text" id="reg-username" placeholder="ชื่อผู้ใช้" class="w-full p-2 border rounded" required>
+                    <input type="password" id="reg-password" placeholder="รหัสผ่าน" class="w-full p-2 border rounded" required>
+                    <select id="reg-role" class="w-full p-2 border rounded bg-white" required>
+                        <option value="" disabled selected>เลือกบทบาท</option>
+                        <option value="admin">เจ้าหน้าที่ระบบ</option>
+                        <option value="judge">กรรมการตัดสิน</option>
+                        <option value="participant">ผู้ร่วมกิจกรรม</option>
+                    </select>
+                    <div class="flex gap-2 mt-4">
+                        <button type="button" onclick="showLogin()" class="flex-1 py-2 border border-gray-300 rounded text-gray-600">ยกเลิก</button>
+                        <button type="submit" id="btn-register" class="flex-1 py-2 bg-nara-gold text-white rounded flex justify-center items-center gap-2">
+                            <span>ลงทะเบียน</span><div class="loader hidden" id="reg-loader"></div>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- ADMIN DASHBOARD -->
+        <section id="admin-dashboard" class="hidden">
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                <button onclick="switchAdminTab('activities')" class="p-4 bg-white rounded-xl shadow border-l-4 border-nara-blue"><i class="fas fa-calendar-alt mb-2 block text-2xl text-nara-blue"></i> กำหนดกิจกรรม</button>
+                <button onclick="switchAdminTab('templates')" class="p-4 bg-white rounded-xl shadow border-l-4 border-nara-gold"><i class="fas fa-certificate mb-2 block text-2xl text-nara-blue"></i> เทมเพลต</button>
+                <button onclick="switchAdminTab('print')" class="p-4 bg-white rounded-xl shadow border-l-4 border-green-500"><i class="fas fa-print mb-2 block text-2xl text-nara-blue"></i> พิมพ์เกียรติบัตร</button>
+                <button onclick="alert('ระบบลงทะเบียนอยู่ระหว่างการพัฒนา')" class="p-4 bg-white rounded-xl shadow border-l-4 border-gray-300"><i class="fas fa-users-cog mb-2 block text-2xl text-gray-400"></i> ระบบลงทะเบียน</button>
+            </div>
+
+            <div id="tab-activities" class="admin-tab hidden">
+                <div class="bg-white p-6 rounded-xl shadow mb-4">
+                    <h3 class="text-xl font-bold mb-4 text-nara-blue">จัดการรายการกิจกรรม</h3>
+                    <div class="flex gap-2 mb-4">
+                        <button onclick="openActivityModal()" class="bg-nara-blue text-white px-4 py-2 rounded shadow">เพิ่มรายการ</button>
+                        <button class="bg-green-600 text-white px-4 py-2 rounded shadow">นำเข้า Excel</button>
+                    </div>
+                    <div class="overflow-x-auto"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-100 text-gray-700"><th class="p-3">รายการ</th><th class="p-3">พิกัด</th><th class="p-3">สถานที่</th><th class="p-3">ผู้รับผิดชอบ</th><th class="p-3">จัดการ</th></tr></thead><tbody id="activity-table-body"></tbody></table></div>
+                </div>
+            </div>
+
+            <div id="tab-templates" class="admin-tab hidden">
+                <div class="bg-white p-6 rounded-xl shadow">
+                    <h3 class="text-xl font-bold mb-4 text-nara-blue">จัดการเทมเพลตเกียรติบัตร (Editor)</h3>
+                    <div class="flex flex-col lg:flex-row gap-6">
+                        <!-- Left Controls -->
+                        <div class="w-full lg:w-1/3 space-y-4 max-h-[80vh] overflow-y-auto pr-2">
+                            <form id="template-form" onsubmit="saveTemplate(event)" class="space-y-3">
+                                <!-- HIDDEN ID FIELD -->
+                                <input type="hidden" id="tpl-id" value="">
+                                
+                                <select id="tpl-activity" class="w-full p-2 border rounded bg-blue-50 font-medium" required onchange="loadTemplateData()"></select>
+                                
+                                <div class="p-3 bg-gray-50 rounded border">
+                                    <h4 class="font-bold text-sm text-gray-600 mb-2">1. พื้นหลัง</h4>
+                                    <input type="file" id="tpl-bg-file" accept="image/*" class="w-full text-sm" onchange="previewTemplateImage()">
+                                    <div class="flex items-center gap-2 mt-2">
+                                        <input type="color" id="tpl-color" value="#002147" class="h-8 w-10 border rounded cursor-pointer" oninput="updateGlobalColor()">
+                                        <span class="text-xs">สีตัวอักษรหลัก (ค่าเริ่มต้น)</span>
+                                    </div>
+                                </div>
+
+                                <div class="p-3 bg-gray-50 rounded border space-y-2">
+                                    <h4 class="font-bold text-sm text-gray-600">2. ข้อมูลประกอบ</h4>
+                                    <input type="text" id="tpl-reg-no" placeholder="เลขทะเบียน (ว. 2569/...)" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                    <input type="text" id="tpl-blessing" placeholder="คำอวยพร" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                    <hr>
+                                    <div class="text-xs text-gray-600 font-bold">ข้อความเพิ่มเติม</div>
+                                    <input type="text" id="tpl-extra-1" placeholder="ข้อความ 1" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                    <input type="text" id="tpl-extra-2" placeholder="ข้อความ 2" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                    <input type="text" id="tpl-extra-3" placeholder="ข้อความ 3" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                    <hr>
+                                    <input type="text" id="tpl-signer" placeholder="ชื่อผู้ลงนาม" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                    <input type="text" id="tpl-position" placeholder="ตำแหน่ง" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                    <div class="text-xs">ลายเซ็นต์ (PNG)</div>
+                                    <input type="file" id="tpl-sig-file" accept="image/*" class="w-full text-sm" onchange="previewSigImage()">
+                                    <div class="text-xs mt-1">วันที่มอบ</div>
+                                    <input type="date" id="tpl-date" class="w-full p-2 border rounded text-sm" oninput="updatePreviewText()">
+                                </div>
+
+                                <button type="submit" id="btn-save-template" class="w-full bg-nara-gold text-white py-3 rounded hover:bg-opacity-90 font-bold shadow-lg">
+                                    <i class="fas fa-save mr-2"></i> บันทึกการออกแบบ
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- Right Preview & Toolbar -->
+                        <div class="w-full lg:w-2/3">
+                            <div class="sticky top-20">
+                                <!-- TOOLBAR -->
+                                <div id="editor-toolbar" class="flex flex-wrap items-center gap-2 mb-2 p-2 bg-white border rounded shadow-sm">
+                                    <span id="toolbar-label" class="text-xs text-gray-400 mr-2 border-r pr-2">เลือกข้อความ</span>
+                                    <button class="w-7 h-7 flex items-center justify-center border rounded hover:bg-gray-100 text-gray-600" onclick="undoAction()" title="ย้อนกลับ (Undo)"><i class="fas fa-undo"></i></button>
+                                    <button class="w-7 h-7 flex items-center justify-center border rounded hover:bg-red-50 text-red-500" onclick="cutElement()" title="ตัด/ซ่อน (Cut)"><i class="fas fa-cut"></i></button>
+                                    <div class="h-4 border-r mx-1"></div>
+                                    <select id="tool-font" class="text-xs p-1 border rounded" onchange="applyStyle('fontFamily', this.value)">
+                                        <option value="Prompt">Prompt (ไทย)</option>
+                                        <option value="Sarabun">Sarabun (ไทย)</option>
+                                        <option value="Chakra Petch">Chakra Petch</option>
+                                        <option value="Mali">Mali</option>
+                                    </select>
+                                    <input type="number" id="tool-size" class="w-12 text-xs p-1 border rounded text-center" value="16" onchange="applyStyle('fontSize', this.value)">
+                                    <span class="text-xs">px</span>
+                                    <input type="color" id="tool-color" class="w-6 h-6 p-0 border-0 rounded cursor-pointer" oninput="applyStyle('color', this.value)">
+                                    <button class="w-7 h-7 flex items-center justify-center border rounded hover:bg-gray-100" onclick="toggleBold()" title="ตัวหนา/บาง"><i class="fas fa-bold"></i></button>
+                                    <div class="flex border rounded overflow-hidden">
+                                        <button class="w-7 h-7 hover:bg-gray-100 flex items-center justify-center border-r" onclick="applyStyle('textAlign', 'left')"><i class="fas fa-align-left"></i></button>
+                                        <button class="w-7 h-7 hover:bg-gray-100 flex items-center justify-center border-r" onclick="applyStyle('textAlign', 'center')"><i class="fas fa-align-center"></i></button>
+                                        <button class="w-7 h-7 hover:bg-gray-100 flex items-center justify-center" onclick="applyStyle('textAlign', 'right')"><i class="fas fa-align-right"></i></button>
+                                    </div>
+                                    <button class="w-7 h-7 flex items-center justify-center border rounded hover:bg-gray-100 ml-auto" onclick="toggleVisibility()" title="ซ่อน/แสดง"><i class="fas fa-eye"></i></button>
+                                </div>
+                                
+                                <div id="tpl-editor-wrapper">
+                                    <div id="tpl-editor-container" class="a4-paper-canvas bg-white shadow-xl select-none">
+                                        <img id="tpl-editor-bg" class="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none" src="https://via.placeholder.com/1123x794/eee?text=A4+Background">
+                                        
+                                        <!-- Draggable Elements -->
+                                        <div id="drag-reg-no" class="draggable-item z-10" style="top: 10%; left: 85%;">เลขที่: 2569/xxxx</div>
+                                        <div id="drag-recipient" class="draggable-item font-bold z-10" style="top: 40%; left: 50%; font-size: 30px;">(ชื่อ-นามสกุล ผู้รับรางวัล)</div>
+                                        <div id="drag-rank" class="draggable-item font-bold z-10 text-nara-blue" style="top: 48%; left: 50%; font-size: 20px;">(ระดับรางวัล: ชนะเลิศ)</div>
+                                        <div id="drag-medal" class="draggable-item font-bold z-10 text-nara-gold" style="top: 52%; left: 50%; font-size: 18px;">(เหรียญรางวัล: ทอง)</div>
+                                        <div id="drag-activity" class="draggable-item font-bold z-10" style="top: 58%; left: 50%; font-size: 24px;">(ชื่อกิจกรรม/โครงการ)</div>
+                                        <div id="drag-blessing" class="draggable-item z-10" style="top: 63%; left: 50%;">ขอให้มีความสุข...</div>
+                                        
+                                        <div id="drag-extra-1" class="draggable-item z-10" style="top: 30%; left: 50%;">(ข้อความเพิ่มเติม 1)</div>
+                                        <div id="drag-extra-2" class="draggable-item z-10" style="top: 33%; left: 50%;">(ข้อความเพิ่มเติม 2)</div>
+                                        <div id="drag-extra-3" class="draggable-item z-10" style="top: 36%; left: 50%;">(ข้อความเพิ่มเติม 3)</div>
+
+                                        <div id="drag-date" class="draggable-item z-10" style="top: 68%; left: 50%;">ให้ไว้ ณ วันที่ 1 มกราคม 2569</div>
+                                        <div id="drag-sig-img-box" class="draggable-item z-10" style="top: 78%; left: 50%;">
+                                            <img id="drag-sig-img" src="" class="h-16 pointer-events-none hidden">
+                                        </div>
+                                        <div id="drag-signer" class="draggable-item font-bold z-10" style="top: 85%; left: 50%; font-size: 18px;">(ชื่อผู้ลงนาม)</div>
+                                        <div id="drag-position" class="draggable-item z-10" style="top: 89%; left: 50%;">(ตำแหน่ง)</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-print" class="admin-tab hidden">
+                <div class="bg-white p-6 rounded-xl shadow">
+                    <h3 class="text-xl font-bold mb-4 text-nara-blue">พิมพ์เกียรติบัตร (รายการที่ตัดสินแล้ว)</h3>
+                    <div id="print-list" class="space-y-3"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- JUDGE DASHBOARD (No changes) -->
+        <section id="judge-dashboard" class="hidden">
+            <div class="bg-white p-6 rounded-xl shadow mb-6">
+                <h3 class="text-xl font-bold mb-4 text-nara-blue">บันทึกผลการแข่งขัน</h3>
+                <div class="space-y-4">
+                    <select id="judge-activity-select" onchange="loadParticipantsForJudge()" class="w-full p-3 border rounded-lg bg-gray-50 font-medium"><option value="">เลือกกิจกรรม</option></select>
+                    <div id="judge-area" class="hidden">
+                        <div class="bg-blue-50 p-4 rounded-lg border border-blue-200 mb-4"><h4 class="font-bold text-nara-blue">รายชื่อผู้เข้าแข่งขัน</h4><ul id="participant-list" class="list-disc pl-5 mt-2 text-sm text-gray-700"></ul></div>
+                        <form id="scoring-form" onsubmit="submitScore(event)" class="space-y-4 border-t pt-4">
+                            <!-- Ranks 1-3 (Same as before) -->
+                            <div class="p-4 border rounded bg-yellow-50">
+                                <h4 class="font-bold text-yellow-600 mb-2">รางวัลชนะเลิศ</h4>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                    <div class="md:col-span-3"><select id="rank-1" class="w-full p-2 border rounded school-selector"></select></div>
+                                    <div><input type="number" id="score-1" class="w-full p-2 border rounded" placeholder="คะแนน"></div>
+                                    <div class="md:col-span-2"><select id="medal-1" class="w-full p-2 border rounded"><option value="">- เหรียญ -</option><option value="เหรียญทอง">เหรียญทอง</option><option value="เหรียญเงิน">เหรียญเงิน</option><option value="เหรียญทองแดง">เหรียญทองแดง</option><option value="เข้าร่วม">เข้าร่วม</option></select></div>
+                                </div>
+                            </div>
+                            <div class="p-4 border rounded bg-gray-50">
+                                <h4 class="font-bold text-gray-500 mb-2">รอง 1</h4>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                    <div class="md:col-span-3"><select id="rank-2" class="w-full p-2 border rounded school-selector"></select></div>
+                                    <div><input type="number" id="score-2" class="w-full p-2 border rounded"></div>
+                                    <div class="md:col-span-2"><select id="medal-2" class="w-full p-2 border rounded"><option value="">- เหรียญ -</option><option value="เหรียญทอง">เหรียญทอง</option><option value="เหรียญเงิน">เหรียญเงิน</option><option value="เหรียญทองแดง">เหรียญทองแดง</option><option value="เข้าร่วม">เข้าร่วม</option></select></div>
+                                </div>
+                            </div>
+                             <div class="p-4 border rounded bg-orange-50">
+                                <h4 class="font-bold text-orange-600 mb-2">รอง 2</h4>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                    <div class="md:col-span-3"><select id="rank-3" class="w-full p-2 border rounded school-selector"></select></div>
+                                    <div><input type="number" id="score-3" class="w-full p-2 border rounded"></div>
+                                    <div class="md:col-span-2"><select id="medal-3" class="w-full p-2 border rounded"><option value="">- เหรียญ -</option><option value="เหรียญทอง">เหรียญทอง</option><option value="เหรียญเงิน">เหรียญเงิน</option><option value="เหรียญทองแดง">เหรียญทองแดง</option><option value="เข้าร่วม">เข้าร่วม</option></select></div>
+                                </div>
+                            </div>
+                            <button type="submit" id="btn-submit-score" class="w-full mt-4 bg-nara-blue text-white py-3 rounded-lg font-bold shadow-lg">ยืนยันผลการตัดสิน</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PARTICIPANT DASHBOARD -->
+        <section id="participant-dashboard" class="hidden">
+            <!-- (Participant dashboard remains same) -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                <button onclick="switchParticipantTab('apply')" class="p-4 bg-white rounded-xl shadow text-center hover:shadow-md border-b-4 border-blue-500"><i class="fas fa-edit text-3xl text-blue-500 mb-2"></i><div class="font-bold text-sm">สมัครแข่งขัน</div></button>
+                <button onclick="switchParticipantTab('reg')" class="p-4 bg-white rounded-xl shadow text-center hover:shadow-md border-b-4 border-red-500"><i class="fas fa-map-marker-alt text-3xl text-red-500 mb-2"></i><div class="font-bold text-sm">ลงทะเบียนหน้างาน</div></button>
+                <button onclick="switchParticipantTab('result')" class="p-4 bg-white rounded-xl shadow text-center hover:shadow-md border-b-4 border-yellow-500"><i class="fas fa-trophy text-3xl text-yellow-500 mb-2"></i><div class="font-bold text-sm">ผลการแข่งขัน</div></button>
+                <button onclick="switchParticipantTab('cert')" class="p-4 bg-white rounded-xl shadow text-center hover:shadow-md border-b-4 border-green-500"><i class="fas fa-file-download text-3xl text-green-500 mb-2"></i><div class="font-bold text-sm">เกียรติบัตร</div></button>
+            </div>
+            <!-- Sub-tabs ... (Hidden for brevity, same as previous) -->
+             <div id="part-apply" class="part-tab hidden bg-white p-6 rounded-xl shadow"><div id="apply-form-view"><form id="application-form" onsubmit="reviewApplication(event)" class="space-y-4"><div class="grid grid-cols-1 md:grid-cols-2 gap-4"><div><label class="block text-sm font-bold mb-1">เลือกรายการกิจกรรม</label><select id="apply-activity" class="w-full p-2 border rounded bg-gray-50" required></select></div><div><label class="block text-sm font-bold mb-1">โรงเรียน/หน่วยงาน</label><input type="text" id="apply-school" class="w-full p-2 border rounded" placeholder="ระบุชื่อโรงเรียน" required></div></div><div><label class="block text-sm font-bold mb-1">จำนวนผู้เข้าร่วม (1-12 คน)</label><select id="apply-count" class="w-full p-2 border rounded md:w-1/3" onchange="renderStudentInputs()" required><option value="">เลือกจำนวน</option><script>for(let i=1; i<=12; i++) document.write(`<option value="${i}">${i} คน</option>`);</script></select></div><div id="student-inputs-container" class="space-y-2 bg-gray-50 p-4 rounded border hidden"><h4 class="text-sm font-bold text-gray-500 mb-2">รายชื่อผู้เข้าร่วม</h4></div><button type="submit" class="w-full bg-nara-blue text-white py-2 rounded hover:bg-opacity-90">ตรวจสอบข้อมูล</button></form></div><div id="apply-review-view" class="hidden"><div class="bg-yellow-50 border border-yellow-200 p-4 rounded mb-4"><h4 class="font-bold text-nara-blue mb-2 text-lg">ตรวจสอบความถูกต้อง</h4><p><strong>กิจกรรม:</strong> <span id="review-activity"></span></p><p><strong>โรงเรียน:</strong> <span id="review-school"></span></p><p><strong>จำนวน:</strong> <span id="review-count"></span> คน</p><div class="mt-2"><strong>รายชื่อ:</strong><ul id="review-list" class="list-decimal pl-5 text-sm mt-1"></ul></div></div><div class="flex gap-2"><button onclick="editApplication()" class="flex-1 bg-gray-300 text-gray-700 py-2 rounded hover:bg-gray-400">แก้ไขข้อมูล</button><button onclick="confirmApplication()" class="flex-1 bg-green-600 text-white py-2 rounded hover:bg-green-700">ยืนยันการสมัคร</button></div></div><div class="mt-8 border-t pt-6"><h3 class="text-lg font-bold text-nara-blue mb-4">ประวัติการสมัครของคุณ</h3><div class="overflow-x-auto"><table class="w-full text-left border-collapse text-sm"><thead><tr class="bg-gray-100 text-gray-700"><th class="p-2 border">วัน/เวลา</th><th class="p-2 border">กิจกรรม</th><th class="p-2 border">โรงเรียน</th><th class="p-2 border text-center">จำนวน</th><th class="p-2 border">รายชื่อ</th></tr></thead><tbody id="application-history-body"><tr><td colspan="5" class="p-4 text-center text-gray-500">กำลังโหลดข้อมูล...</td></tr></tbody></table></div></div></div>
+             <div id="part-reg" class="part-tab hidden bg-white p-6 rounded-xl shadow text-center"><h3 class="text-xl font-bold text-nara-blue mb-2">ลงทะเบียนหน้างาน</h3><p class="text-gray-500 mb-6" id="current-date"></p><div class="mb-4"><select id="checkin-activity" class="w-full p-2 border rounded"></select></div><button onclick="checkInWithGPS()" class="bg-red-500 text-white px-6 py-3 rounded-full font-bold shadow-lg"><i class="fas fa-map-pin mr-2"></i> กดเพื่อเช็คชื่อ (GPS)</button><p id="gps-status" class="mt-4 text-sm text-gray-500"></p></div>
+             <div id="part-result" class="part-tab hidden"><div class="bg-white p-6 rounded-xl shadow"><h3 class="text-lg font-bold mb-4">ประกาศผลการแข่งขัน</h3><div id="public-results" class="space-y-4"></div></div></div>
+             <div id="part-cert" class="part-tab hidden"><div class="bg-white p-6 rounded-xl shadow text-center"><h3 class="text-lg font-bold mb-4">เกียรติบัตรของฉัน</h3><select id="cert-download-select" class="w-full p-2 border rounded mb-4"><option>เลือกรายการที่เข้าร่วม</option></select><button onclick="previewCertificate('participant')" class="bg-green-600 text-white px-6 py-2 rounded shadow">แสดงเกียรติบัตร</button></div></div>
+        </section>
+    </div>
+
+    <!-- Batch Print Overlay (Full Screen) -->
+    <div id="batch-print-overlay" class="fixed inset-0 bg-gray-800 bg-opacity-75 z-[60] overflow-auto hidden flex flex-col no-print">
+       <div class="bg-nara-blue p-4 text-white flex justify-between items-center shadow sticky top-0 z-50">
+           <div class="flex items-center gap-3"><h2 class="font-bold text-lg"><i class="fas fa-print"></i> ตัวอย่างก่อนพิมพ์</h2><span id="batch-count-badge" class="bg-white text-nara-blue px-2 py-0.5 rounded-full text-xs font-bold">0 คน</span></div>
+           <div class="flex gap-2"><button onclick="window.print()" class="bg-white text-nara-blue px-4 py-2 rounded font-bold hover:bg-gray-200"><i class="fas fa-print mr-2"></i>สั่งพิมพ์</button><button onclick="closeBatchPrint()" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600"><i class="fas fa-times"></i> ปิด</button></div>
+       </div>
+       <div id="batch-print-content"></div>
+    </div>
+
+    <script>
+        // CONFIG
+        const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbySHmZ6zdkhifLH-o6LGnhxXlTOn-fOUKM6jS43Ed476YX0Ewa778xZAyOAoNAmvMgOYw/exec'; 
+        
+        // STATE
+        let currentUser = null;
+        let activities = [];
+        let templates = {};
+        let applicationData = {}; 
+        let layoutState = { 
+            recipient: { top: 40, left: 50, fontSize: 30, fontFamily: 'Prompt', color: '#002147', fontWeight: 'bold', textAlign: 'center' },
+            activity: { top: 55, left: 50, fontSize: 24, fontFamily: 'Prompt', color: '#002147', fontWeight: 'bold', textAlign: 'center' },
+            date: { top: 65, left: 50, fontSize: 16, fontFamily: 'Prompt', color: '#002147', fontWeight: 'normal', textAlign: 'center' },
+            signer: { top: 85, left: 50, fontSize: 18, fontFamily: 'Prompt', color: '#002147', fontWeight: 'bold', textAlign: 'center' },
+            position: { top: 89, left: 50, fontSize: 16, fontFamily: 'Prompt', color: '#002147', fontWeight: 'normal', textAlign: 'center' },
+            sigImg: { top: 75, left: 50 },
+            regNo: { top: 10, left: 85, fontSize: 14, fontFamily: 'Prompt', color: '#002147', fontWeight: 'normal', textAlign: 'center' },
+            rank: { top: 48, left: 50, fontSize: 20, fontFamily: 'Prompt', color: '#002147', fontWeight: 'bold', textAlign: 'center' },
+            medal: { top: 52, left: 50, fontSize: 18, fontFamily: 'Prompt', color: '#C5A059', fontWeight: 'bold', textAlign: 'center' },
+            blessing: { top: 63, left: 50, fontSize: 16, fontFamily: 'Prompt', color: '#002147', fontWeight: 'normal', textAlign: 'center' },
+            extra1: { top: 30, left: 50, fontSize: 16, fontFamily: 'Prompt', color: '#002147', fontWeight: 'normal', textAlign: 'center' },
+            extra2: { top: 33, left: 50, fontSize: 16, fontFamily: 'Prompt', color: '#002147', fontWeight: 'normal', textAlign: 'center' },
+            extra3: { top: 36, left: 50, fontSize: 16, fontFamily: 'Prompt', color: '#002147', fontWeight: 'normal', textAlign: 'center' }
+        };
+        let currentParticipants = [];
+        let editorScale = 1;
+        let selectedElementId = null;
+        let historyStack = [];
+        let printInterval;
+
+        // ... (Initialization, Auth, Navigation same as before) ...
+        document.addEventListener('DOMContentLoaded', () => {
+            const savedUser = localStorage.getItem('ns_user');
+            if (savedUser) { currentUser = JSON.parse(savedUser); document.getElementById('username').value = currentUser.username; document.getElementById('password').value = currentUser.password; }
+            document.getElementById('current-date').innerText = new Date().toLocaleDateString('th-TH');
+            initTemplateEditor();
+            window.addEventListener('resize', fitEditorContent);
+        });
+
+        // --- AUTH & NAV ---
+        function togglePassword(id) { const x = document.getElementById(id); x.type = x.type === "password" ? "text" : "password"; }
+        function showRegister() { document.getElementById('login-section').classList.add('hidden'); document.getElementById('register-section').classList.remove('hidden'); }
+        function showLogin() { document.getElementById('register-section').classList.add('hidden'); document.getElementById('login-section').classList.remove('hidden'); }
+        function logout() { currentUser = null; localStorage.removeItem('ns_user'); location.reload(); }
+
+        // --- API HANDLER ---
+        async function callAPI(action, data = {}) {
+            const isLargePayload = action === 'save_template'; 
+            if (isLargePayload) {
+                try {
+                    const url = `${APPS_SCRIPT_URL}?action=${action}`;
+                    const postData = { ...data, action: action };
+                    const response = await fetch(url, { method: 'POST', body: JSON.stringify(postData), headers: { "Content-Type": "text/plain" } });
+                    return await response.json();
+                } catch (error) { return { success: false, message: "บันทึกไม่สำเร็จ" }; }
+            } else {
+                return new Promise((resolve) => {
+                    const callbackName = 'jsonp_callback_' + Math.round(100000 * Math.random());
+                    const params = new URLSearchParams();
+                    params.append('action', action);
+                    params.append('data', JSON.stringify(data));
+                    params.append('callback', callbackName);
+                    const script = document.createElement('script');
+                    script.src = `${APPS_SCRIPT_URL}?${params.toString()}`;
+                    window[callbackName] = (res) => { delete window[callbackName]; script.remove(); resolve(res); };
+                    script.onerror = () => { script.remove(); resolve({ success: false, message: 'Network Error' }); };
+                    document.body.appendChild(script);
+                });
+            }
+        }
+
+        // --- LOGIN/REGISTER ---
+        async function handleLogin(e) { e.preventDefault(); document.getElementById('btn-login').disabled = true; document.getElementById('login-loader').classList.remove('hidden'); const res = await callAPI('login', { username: document.getElementById('username').value, password: document.getElementById('password').value }); document.getElementById('login-loader').classList.add('hidden'); document.getElementById('btn-login').disabled = false; if (res && res.success) { currentUser = res.user; if(document.getElementById('remember-me').checked) localStorage.setItem('ns_user', JSON.stringify(currentUser)); enterSystem(); } else Swal.fire('เข้าสู่ระบบไม่สำเร็จ', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'warning'); }
+        async function handleRegister(e) { e.preventDefault(); document.getElementById('reg-loader').classList.remove('hidden'); const res = await callAPI('register', { fullname: document.getElementById('reg-fullname').value, username: document.getElementById('reg-username').value, password: document.getElementById('reg-password').value, role: document.getElementById('reg-role').value }); document.getElementById('reg-loader').classList.add('hidden'); if (res && res.success) { Swal.fire('สำเร็จ', 'ลงทะเบียนเรียบร้อยแล้ว', 'success'); showLogin(); } else Swal.fire('ผิดพลาด', res.message || 'ไม่สามารถลงทะเบียนได้', 'error'); }
+
+        function enterSystem() { document.getElementById('login-section').classList.add('hidden'); document.getElementById('navbar').classList.remove('hidden'); document.getElementById('user-name-display').innerText = currentUser.fullname; loadActivities(); if(currentUser.role === 'admin') { document.getElementById('admin-dashboard').classList.remove('hidden'); switchAdminTab('activities'); } else if (currentUser.role === 'judge') { document.getElementById('judge-dashboard').classList.remove('hidden'); } else { document.getElementById('participant-dashboard').classList.remove('hidden'); switchParticipantTab('apply'); } }
+
+        function switchAdminTab(tab) { 
+            document.querySelectorAll('.admin-tab').forEach(el => el.classList.add('hidden')); 
+            document.getElementById('tab-' + tab).classList.remove('hidden'); 
+            
+            if (printInterval) clearInterval(printInterval);
+
+            if (tab === 'print') {
+                loadJudgedActivities();
+                printInterval = setInterval(() => loadJudgedActivities(true), 10000); 
+            }
+            if (tab === 'templates') setTimeout(fitEditorContent, 100); 
+        }
+
+        async function loadActivities() { const res = await callAPI('get_activities'); if (res && res.success) { activities = res.data; const tbody = document.getElementById('activity-table-body'); tbody.innerHTML = activities.map(act => `<tr class="border-b hover:bg-gray-50"><td class="p-3 font-medium">${act.name}</td><td class="p-3 text-sm text-gray-500">${act.lat ? act.lat + ', ' + act.long : '-'}</td><td class="p-3">${act.place || '-'}</td><td class="p-3">${act.responsible || '-'}</td><td class="p-3"><button class="text-blue-600"><i class="fas fa-edit"></i></button></td></tr>`).join(''); updateSelectOptions(); } }
+        async function openActivityModal() { const { value: formValues } = await Swal.fire({ title: 'เพิ่มกิจกรรมใหม่', html: '<input id="swal-name" class="swal2-input" placeholder="ชื่อกิจกรรม"><input id="swal-place" class="swal2-input" placeholder="สถานที่"><div class="flex gap-2"><input id="swal-lat" class="swal2-input" placeholder="Lat"><input id="swal-long" class="swal2-input" placeholder="Long"></div><input id="swal-resp" class="swal2-input" placeholder="ผู้รับผิดชอบ">', focusConfirm: false, preConfirm: () => { return { name: document.getElementById('swal-name').value, place: document.getElementById('swal-place').value, lat: document.getElementById('swal-lat').value, long: document.getElementById('swal-long').value, responsible: document.getElementById('swal-resp').value } } }); if (formValues && formValues.name) { Swal.showLoading(); await callAPI('add_activity', formValues); loadActivities(); Swal.fire('บันทึกสำเร็จ', '', 'success'); } }
+        function updateSelectOptions() { const opts = activities.map(a => `<option value="${a.name}">${a.name}</option>`).join(''); ['tpl-activity', 'judge-activity-select', 'checkin-activity', 'apply-activity'].forEach(id => { const el = document.getElementById(id); if(el) el.innerHTML = '<option value="">เลือกกิจกรรม</option>' + opts; }); }
+
+        // --- EDITOR & TOOLBAR LOGIC ---
+        function initTemplateEditor() {
+            const items = document.querySelectorAll('.draggable-item');
+            const container = document.getElementById('tpl-editor-container');
+            let activeItem = null;
+            
+            // Selection Logic
+            items.forEach(item => {
+                item.addEventListener('mousedown', (e) => {
+                    items.forEach(i => i.classList.remove('active'));
+                    activeItem = e.target.closest('.draggable-item');
+                    activeItem.classList.add('active');
+                    selectedElementId = activeItem.id;
+                    updateToolbarFromSelection(activeItem);
+                    document.getElementById('editor-toolbar').classList.add('enabled');
+                    dragStart(e);
+                });
+            });
+
+            document.addEventListener('mouseup', dragEnd);
+            document.addEventListener('mousemove', drag);
+            
+            document.getElementById('tpl-editor-wrapper').addEventListener('mousedown', (e) => {
+                if(e.target.id === 'tpl-editor-bg' || e.target.id === 'tpl-editor-container') {
+                    items.forEach(i => i.classList.remove('active'));
+                    selectedElementId = null;
+                    document.getElementById('editor-toolbar').classList.remove('enabled');
+                }
+            });
+
+            function dragStart(e) { 
+                if(activeItem) {
+                    saveHistory(); 
+                    e.preventDefault(); 
+                } 
+            }
+            function dragEnd() {
+                if(activeItem) {
+                    const rect = container.getBoundingClientRect();
+                    const itemRect = activeItem.getBoundingClientRect();
+                    const topPercent = ((itemRect.top + itemRect.height/2 - rect.top) / rect.height) * 100;
+                    const leftPercent = ((itemRect.left + itemRect.width/2 - rect.left) / rect.width) * 100;
+                    
+                    const key = activeItem.id.replace('drag-', '').replace('-box', ''); 
+                    if(key && layoutState[key]) { 
+                        layoutState[key].top = topPercent; 
+                        layoutState[key].left = leftPercent; 
+                    }
+                }
+                activeItem = null;
+            }
+            function drag(e) {
+                if (activeItem) {
+                    e.preventDefault();
+                    const rect = container.getBoundingClientRect(); 
+                    let x = e.clientX - rect.left;
+                    let y = e.clientY - rect.top;
+                    activeItem.style.left = (x / rect.width * 100) + "%";
+                    activeItem.style.top = (y / rect.height * 100) + "%";
+                }
+            }
+        }
+
+        // --- NEW: History Management ---
+        function saveHistory() {
+            if (historyStack.length > 20) historyStack.shift();
+            historyStack.push(JSON.parse(JSON.stringify(layoutState)));
+        }
+
+        function undoAction() {
+            if (historyStack.length === 0) return;
+            const previousState = historyStack.pop();
+            layoutState = previousState;
+            applyLayoutToDOM();
+        }
+
+        function applyLayoutToDOM() {
+             for(const [key, style] of Object.entries(layoutState)) {
+                let elId = 'drag-' + key;
+                if(key === 'sigImg') elId = 'drag-sig-img-box';
+                
+                const el = document.getElementById(elId);
+                if(el) {
+                    if(style.top) el.style.top = style.top + '%';
+                    if(style.left) el.style.left = style.left + '%';
+                    if(style.fontSize) el.style.fontSize = style.fontSize + 'px';
+                    if(style.fontFamily) el.style.fontFamily = style.fontFamily;
+                    if(style.color) el.style.color = style.color;
+                    if(style.fontWeight) el.style.fontWeight = style.fontWeight;
+                    if(style.textAlign) el.style.textAlign = style.textAlign;
+                    if(style.display) el.style.display = style.display;
+
+                    // Update inputs (safe check added)
+                    const inputId = 'fs-' + key.replace(/([A-Z])/g, '-$1').toLowerCase(); 
+                    const inputEl = document.getElementById(inputId);
+                    if(inputEl && style.fontSize) inputEl.value = style.fontSize;
+                }
+            }
+             if (selectedElementId) {
+                const el = document.getElementById(selectedElementId);
+                if (el) updateToolbarFromSelection(el);
+            }
+        }
+
+        // --- NEW: Cut/Hide ---
+        function cutElement() {
+            if(!selectedElementId) return;
+            saveHistory();
+            const el = document.getElementById(selectedElementId);
+            const key = selectedElementId.replace('drag-', '').replace('-box', '');
+            if(!layoutState[key]) layoutState[key] = {};
+            el.style.display = 'none';
+            layoutState[key].display = 'none';
+            el.classList.remove('active');
+            selectedElementId = null;
+            document.getElementById('editor-toolbar').classList.remove('enabled');
+        }
+
+        function updateToolbarFromSelection(el) {
+            const key = el.id.replace('drag-', '').replace('-box', '');
+            if(!key || key === 'sigImg') return;
+
+            const style = layoutState[key] || {};
+            document.getElementById('toolbar-label').innerText = el.innerText.substring(0, 15) + '...';
+            document.getElementById('tool-font').value = style.fontFamily || 'Prompt';
+            document.getElementById('tool-size').value = style.fontSize || 16;
+            document.getElementById('tool-color').value = style.color || '#002147';
+        }
+
+        function applyStyle(prop, value) {
+            if(!selectedElementId) return;
+            saveHistory();
+            const el = document.getElementById(selectedElementId);
+            const key = selectedElementId.replace('drag-', '').replace('-box', '');
+            if(!layoutState[key]) layoutState[key] = {};
+            if(prop === 'fontSize') value = parseInt(value);
+            layoutState[key][prop] = value;
+            el.style[prop] = (prop === 'fontSize') ? value + 'px' : value;
+            if(prop === 'color') el.style.color = value;
+        }
+
+        function toggleBold() {
+            if(!selectedElementId) return;
+            saveHistory();
+            const key = selectedElementId.replace('drag-', '').replace('-box', '');
+            const current = layoutState[key]?.fontWeight || 'normal';
+            const newVal = (current === 'bold' || current === '700') ? 'normal' : 'bold';
+            applyStyle('fontWeight', newVal);
+        }
+
+        function toggleVisibility() {
+            if(!selectedElementId) return;
+            saveHistory();
+            const el = document.getElementById(selectedElementId);
+            const key = selectedElementId.replace('drag-', '').replace('-box', '');
+            if(!layoutState[key]) layoutState[key] = {};
+            if(el.style.display === 'none') {
+                el.style.display = 'block';
+                layoutState[key].display = 'block';
+            } else {
+                el.style.display = 'none';
+                layoutState[key].display = 'none';
+            }
+        }
+
+        function updateGlobalColor() {
+            saveHistory();
+            const color = document.getElementById('tpl-color').value;
+            document.querySelectorAll('.draggable-item').forEach(el => {
+                const key = el.id.replace('drag-', '').replace('-box', '');
+                if(!layoutState[key] || !layoutState[key].color) {
+                    if(el.id !== 'drag-sig-img-box') el.style.color = color;
+                }
+            });
+        }
+        
+        function updatePreviewText() {
+            const signer = document.getElementById('tpl-signer').value;
+            const position = document.getElementById('tpl-position').value;
+            const dateVal = document.getElementById('tpl-date').value;
+            const regNo = document.getElementById('tpl-reg-no').value;
+            const blessing = document.getElementById('tpl-blessing').value;
+            const ex1 = document.getElementById('tpl-extra-1').value;
+            const ex2 = document.getElementById('tpl-extra-2').value;
+            const ex3 = document.getElementById('tpl-extra-3').value;
+            
+            if(signer) document.getElementById('drag-signer').innerText = '(' + signer + ')';
+            if(position) document.getElementById('drag-position').innerText = '(' + position + ')';
+            if(regNo) document.getElementById('drag-reg-no').innerText = regNo;
+            if(blessing) document.getElementById('drag-blessing').innerText = blessing;
+            if(ex1) document.getElementById('drag-extra-1').innerText = ex1;
+            if(ex2) document.getElementById('drag-extra-2').innerText = ex2;
+            if(ex3) document.getElementById('drag-extra-3').innerText = ex3;
+            if(dateVal) { const d = new Date(dateVal); document.getElementById('drag-date').innerText = 'ให้ไว้ ณ วันที่ ' + d.toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }); }
+        }
+
+        function fitEditorContent() {
+            const wrapper = document.getElementById('tpl-editor-wrapper');
+            const container = document.getElementById('tpl-editor-container');
+            if(!wrapper || !container) return;
+            const wrapperWidth = wrapper.offsetWidth;
+            editorScale = wrapperWidth / 1123;
+            container.style.transform = `scale(${editorScale})`;
+            wrapper.style.height = (794 * editorScale) + 'px';
+            wrapper.style.paddingBottom = '0';
+        }
+        
+        function previewTemplateImage() { const file = document.getElementById('tpl-bg-file').files[0]; if(file) { const reader = new FileReader(); reader.onload = (e) => document.getElementById('tpl-editor-bg').src = e.target.result; reader.readAsDataURL(file); } }
+        function previewSigImage() { const file = document.getElementById('tpl-sig-file').files[0]; if(file) { const reader = new FileReader(); reader.onload = (e) => { const img = document.getElementById('drag-sig-img'); img.src = e.target.result; img.classList.remove('hidden'); }; reader.readAsDataURL(file); } }
+
+        // --- LOAD & SAVE ---
+        async function loadTemplateData() {
+            const activityName = document.getElementById('tpl-activity').value;
+            const btn = document.getElementById('btn-save-template');
+            
+            // RESET FORM
+            document.getElementById('tpl-id').value = ''; // Clear ID
+            if (!activityName) { btn.innerHTML = '<i class="fas fa-save mr-2"></i> บันทึกการออกแบบ'; return; }
+            
+            Swal.showLoading();
+            const res = await callAPI('get_template', { activity: activityName });
+            Swal.close();
+            
+            if (res && res.success && res.data) {
+                const tpl = res.data;
+                btn.innerHTML = '<i class="fas fa-check-circle mr-2"></i> ยืนยันแก้ไข';
+                
+                // Set Hidden ID
+                if(tpl.id) document.getElementById('tpl-id').value = tpl.id;
+
+                document.getElementById('tpl-signer').value = tpl.signer || '';
+                document.getElementById('tpl-position').value = tpl.position || '';
+                document.getElementById('tpl-reg-no').value = tpl.regNo || '';
+                document.getElementById('tpl-blessing').value = tpl.blessing || '';
+                document.getElementById('tpl-extra-1').value = tpl.extra1 || '';
+                document.getElementById('tpl-extra-2').value = tpl.extra2 || '';
+                document.getElementById('tpl-extra-3').value = tpl.extra3 || '';
+                if(tpl.date) { try { document.getElementById('tpl-date').value = new Date(tpl.date).toISOString().split('T')[0]; } catch(e){} }
+                document.getElementById('tpl-color').value = tpl.color || '#002147';
+                
+                if (tpl.bgUrl) { document.getElementById('tpl-editor-bg').src = tpl.bgUrl; if(!templates[activityName]) templates[activityName] = {}; templates[activityName].bgUrl = tpl.bgUrl; }
+                if (tpl.sigUrl) { document.getElementById('drag-sig-img').src = tpl.sigUrl; document.getElementById('drag-sig-img').classList.remove('hidden'); if(!templates[activityName]) templates[activityName] = {}; templates[activityName].sigUrl = tpl.sigUrl; }
+                
+                if(tpl.layout) {
+                    try {
+                        const savedLayout = JSON.parse(tpl.layout);
+                        layoutState = { ...layoutState, ...savedLayout };
+                        applyLayoutToDOM();
+                    } catch(e) { console.error(e); }
+                }
+                updatePreviewText(); 
+            } else {
+                btn.innerHTML = '<i class="fas fa-save mr-2"></i> บันทึกการออกแบบ';
+            }
+            fitEditorContent();
+        }
+
+        async function saveTemplate(e) {
+            e.preventDefault();
+            let bgData = '', sigData = '';
+            const bgFile = document.getElementById('tpl-bg-file').files[0];
+            const sigFile = document.getElementById('tpl-sig-file').files[0];
+            const act = document.getElementById('tpl-activity').value;
+            const tplId = document.getElementById('tpl-id').value; // Get ID
+
+            if (bgFile) bgData = await new Promise(r => { const rd = new FileReader(); rd.onload=e=>r(e.target.result); rd.readAsDataURL(bgFile); });
+            else if(templates[act]?.bgUrl) bgData = templates[act].bgUrl;
+
+            if (sigFile) sigData = await new Promise(r => { const rd = new FileReader(); rd.onload=e=>r(e.target.result); rd.readAsDataURL(sigFile); });
+            else if(templates[act]?.sigUrl) sigData = templates[act].sigUrl;
+
+            const data = {
+                id: tplId, // Send ID to backend
+                activity: act, bgUrl: bgData, sigUrl: sigData,
+                signer: document.getElementById('tpl-signer').value,
+                position: document.getElementById('tpl-position').value,
+                date: document.getElementById('tpl-date').value,
+                color: document.getElementById('tpl-color').value,
+                regNo: document.getElementById('tpl-reg-no').value,
+                blessing: document.getElementById('tpl-blessing').value,
+                extra1: document.getElementById('tpl-extra-1').value,
+                extra2: document.getElementById('tpl-extra-2').value,
+                extra3: document.getElementById('tpl-extra-3').value,
+                layout: JSON.stringify(layoutState)
+            };
+            templates[act] = data; 
+            Swal.showLoading();
+            const res = await callAPI('save_template', data);
+            Swal.close();
+            if(res && res.success) {
+                Swal.fire('บันทึกสำเร็จ', '', 'success');
+                document.getElementById('btn-save-template').innerHTML = '<i class="fas fa-check-circle mr-2"></i> ยืนยันแก้ไข';
+                // Reload to get new ID if created
+                loadTemplateData();
+            }
+            else Swal.fire('บันทึกไม่สำเร็จ', (res?res.message:'error'), 'error');
+        }
+
+        // ... (Judge and Participant logic remains same, Print Batch logic needs to respect new styles) ...
+        async function loadParticipantsForJudge() { /* ... same ... */ const actName = document.getElementById('judge-activity-select').value; if(!actName) return; document.getElementById('judge-area').classList.remove('hidden'); const res = await callAPI('get_participants_by_activity', { activity: actName }); if (res && res.success && res.data.length > 0) { currentParticipants = res.data; document.getElementById('participant-list').innerHTML = res.data.map(item => `<li class="mb-3 pb-2 border-b"><div class="font-bold text-nara-blue"><i class="fas fa-school mr-2"></i>${item.school}</div><div class="text-sm ml-6">${item.students}</div></li>`).join(''); const opts = '<option value="">เลือกโรงเรียน</option>' + [...new Set(res.data.map(item => item.school))].map(s => `<option value="${s}">${s}</option>`).join(''); document.querySelectorAll('.school-selector').forEach(s => s.innerHTML = opts); } else { currentParticipants = []; document.getElementById('participant-list').innerHTML = '<li class="text-red-500">ไม่มีข้อมูล</li>'; } }
+        async function submitScore(e) { /* ... same ... */ e.preventDefault(); const d = { activity: document.getElementById('judge-activity-select').value, rank1: document.getElementById('rank-1').value, score1: document.getElementById('score-1').value, medal1: document.getElementById('medal-1').value, students1: (currentParticipants.find(p=>p.school===document.getElementById('rank-1').value)||{}).students||'', rank2: document.getElementById('rank-2').value, score2: document.getElementById('score-2').value, medal2: document.getElementById('medal-2').value, students2: (currentParticipants.find(p=>p.school===document.getElementById('rank-2').value)||{}).students||'', rank3: document.getElementById('rank-3').value, score3: document.getElementById('score-3').value, medal3: document.getElementById('medal-3').value, students3: (currentParticipants.find(p=>p.school===document.getElementById('rank-3').value)||{}).students||'', judgeName: currentUser.fullname }; await callAPI('submit_score', d); Swal.fire('บันทึกแล้ว', '', 'success'); }
+        async function loadJudgedActivities(isSilent = false) { 
+            const container = document.getElementById('print-list');
+            if (!isSilent) container.innerHTML = '<div class="text-center p-4"><div class="loader inline-block"></div> กำลังโหลดข้อมูล...</div>';
+            
+            const res = await callAPI('get_judged_activities', { _t: new Date().getTime() });
+            
+            if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
+                container.innerHTML = res.data.map((item, index) => {
+                    const esc = (s) => s ? String(s).replace(/'/g, "\\'").replace(/"/g, '&quot;') : '';
+                    const row = (r, s, rank, m, sc) => s ? `
+                        <div class="flex justify-between items-center bg-gray-50 p-2 rounded mb-1">
+                            <div><span class="font-bold">${rank}:</span> ${s} <div class="text-xs text-gray-500">${sc ? 'คะแนน: '+sc : ''} ${m ? m : ''}</div></div>
+                            <div class="flex gap-2">
+                                <button onclick="printBatch('${esc(s)}', '${esc(item.activity)}', 'full', '${esc(rank)}', '${esc(m)}')" class="bg-nara-blue text-white text-xs px-2 py-1 rounded">เต็มรูป</button>
+                                <button onclick="printBatch('${esc(s)}', '${esc(item.activity)}', 'text', '${esc(rank)}', '${esc(m)}')" class="bg-white border border-nara-blue text-nara-blue text-xs px-2 py-1 rounded">ข้อความ</button>
+                            </div>
+                        </div>` : '';
+                    return `
+                    <div class="bg-white border rounded-lg p-4 shadow-sm mb-2">
+                        <div class="flex justify-between">
+                            <h4 class="font-bold text-nara-blue">${item.activity}</h4>
+                            <button onclick="document.getElementById('pd-${index}').classList.toggle('hidden')" class="text-sm border px-2 rounded">แสดงรายชื่อ</button>
+                        </div>
+                        <div id="pd-${index}" class="hidden mt-2 pt-2 border-t">
+                            ${row(item.rank1, item.students1, 'ชนะเลิศ', item.medal1, item.score1)}
+                            ${row(item.rank2, item.students2, 'รอง 1', item.medal2, item.score2)}
+                            ${row(item.rank3, item.students3, 'รอง 2', item.medal3, item.score3)}
+                        </div>
+                    </div>`;
+                }).join('');
+            } else {
+                const msg = (res && res.message) ? `เกิดข้อผิดพลาด: ${res.message}` : 'ยังไม่มีรายการที่ตัดสินเสร็จสิ้น';
+                container.innerHTML = `<div class="text-center text-gray-500 p-8 border rounded-lg bg-gray-50">${msg}</div>`;
+            }
+        }
+
+        async function printBatch(studentsStr, activityName, mode, rank, medal) {
+            Swal.showLoading();
+            let tpl = templates[activityName];
+            if (!tpl || !tpl.bgUrl) { const res = await callAPI('get_template', { activity: activityName }); if (res && res.success) tpl = res.data; }
+            Swal.close();
+            if (!tpl) { Swal.fire('ไม่พบเทมเพลต', '', 'error'); return; }
+
+            const studentList = studentsStr.split(',').map(s => s.trim()).filter(s => s);
+            const container = document.getElementById('batch-print-content');
+            container.innerHTML = ''; 
+            document.getElementById('batch-count-badge').innerText = `${studentList.length} คน`;
+
+            const myLayout = (tpl.layout) ? JSON.parse(tpl.layout) : layoutState;
+            const dateStr = tpl.date ? new Date(tpl.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }) : "1 กุมภาพันธ์ 2569";
+
+            studentList.forEach(name => {
+                const page = document.createElement('div');
+                page.className = `print-page ${mode === 'text' ? 'print-mode-text-only' : 'print-mode-full'}`;
+                
+                if (mode === 'full' && tpl.bgUrl) {
+                    const bg = document.createElement('img');
+                    bg.src = tpl.bgUrl;
+                    bg.className = 'absolute inset-0 w-full h-full object-cover z-0';
+                    page.appendChild(bg);
+                }
+
+                const createEl = (txt, type) => {
+                    const div = document.createElement('div');
+                    div.className = 'print-element';
+                    const style = myLayout[type] || layoutState[type];
+                    // Apply All Saved Styles to Batch Print
+                    div.style.top = style.top + '%';
+                    div.style.left = style.left + '%';
+                    div.style.fontSize = (style.fontSize || 16) + 'px';
+                    div.style.color = style.color || tpl.color || '#002147';
+                    div.style.fontWeight = style.fontWeight || (['recipient', 'activity', 'signer', 'rank', 'medal'].includes(type) ? 'bold' : 'normal');
+                    div.style.fontFamily = style.fontFamily || 'Prompt';
+                    div.style.textAlign = style.textAlign || 'center';
+                    if(style.display === 'none') div.style.display = 'none';
+
+                    div.innerText = txt;
+                    return div;
+                };
+
+                page.appendChild(createEl(name, 'recipient'));
+                page.appendChild(createEl(activityName, 'activity'));
+                page.appendChild(createEl('ให้ไว้ ณ วันที่ ' + dateStr, 'date'));
+                page.appendChild(createEl('(' + (tpl.signer || 'ชื่อผู้ลงนาม') + ')', 'signer'));
+                page.appendChild(createEl('(' + (tpl.position || 'ตำแหน่ง') + ')', 'position'));
+                
+                if (tpl.regNo) page.appendChild(createEl(tpl.regNo, 'regNo')); 
+                if (tpl.blessing) page.appendChild(createEl(tpl.blessing, 'blessing'));
+                if (tpl.extra1) page.appendChild(createEl(tpl.extra1, 'extra1'));
+                if (tpl.extra2) page.appendChild(createEl(tpl.extra2, 'extra2'));
+                if (tpl.extra3) page.appendChild(createEl(tpl.extra3, 'extra3'));
+
+                if (rank) page.appendChild(createEl('(' + rank + ')', 'rank'));
+                if (medal) page.appendChild(createEl('(' + medal + ')', 'medal'));
+
+                if(tpl.sigUrl && myLayout.sigImg) {
+                    const img = document.createElement('img');
+                    img.src = tpl.sigUrl;
+                    img.className = 'print-element';
+                    img.style.height = '60px';
+                    img.style.top = myLayout.sigImg.top + '%';
+                    img.style.left = myLayout.sigImg.left + '%';
+                    page.appendChild(img);
+                }
+                container.appendChild(page);
+            });
+            document.getElementById('batch-print-overlay').classList.remove('hidden');
+            setTimeout(fitBatchPreview, 100);
+            window.addEventListener('resize', fitBatchPreview);
+        }
+
+        function fitBatchPreview() { const o = document.getElementById('batch-print-overlay'); if(o.classList.contains('hidden')) return; let s = (o.offsetWidth - 40) / 1123; if(s>1) s=1; document.querySelectorAll('#batch-print-content .print-page').forEach(p => { p.style.transform = `scale(${s})`; p.style.marginBottom = `-${794*(1-s)-20}px`; }); }
+        function closeBatchPrint() { document.getElementById('batch-print-overlay').classList.add('hidden'); window.removeEventListener('resize', fitBatchPreview); }
+        // ... (Other Participant functions same) ...
+        function renderStudentInputs() { const c = document.getElementById('apply-count').value; const div = document.getElementById('student-inputs-container'); div.classList.remove('hidden'); div.innerHTML = '<h4 class="text-sm font-bold text-gray-500 mb-2">รายชื่อ</h4>'; for(let i=1; i<=c; i++) div.innerHTML += `<input type="text" class="w-full p-2 border rounded text-sm student-input mb-1" placeholder="คนที่ ${i}" required>`; }
+        function reviewApplication(e) { e.preventDefault(); const inputs = document.querySelectorAll('.student-input'); applicationData = { activity: document.getElementById('apply-activity').value, school: document.getElementById('apply-school').value, count: document.getElementById('apply-count').value, students: Array.from(inputs).map(i=>i.value), username: currentUser.username }; document.getElementById('review-activity').innerText = applicationData.activity; document.getElementById('review-school').innerText = applicationData.school; document.getElementById('review-count').innerText = applicationData.count; document.getElementById('review-list').innerHTML = applicationData.students.map(s=>`<li>${s}</li>`).join(''); document.getElementById('apply-form-view').classList.add('hidden'); document.getElementById('apply-review-view').classList.remove('hidden'); }
+        function editApplication() { document.getElementById('apply-review-view').classList.add('hidden'); document.getElementById('apply-form-view').classList.remove('hidden'); }
+        async function confirmApplication() { Swal.showLoading(); const res = await callAPI('register_team', applicationData); Swal.close(); if(res.success) { Swal.fire('สำเร็จ', '', 'success'); document.getElementById('application-form').reset(); editApplication(); loadApplicationHistory(); } else { Swal.fire('ผิดพลาด', '', 'error'); } }
+        async function loadApplicationHistory() { const tbody = document.getElementById('application-history-body'); const res = await callAPI('get_user_applications', { username: currentUser.username }); if(res && res.success && res.data.length > 0) tbody.innerHTML = res.data.map(i => `<tr><td class="p-2 border">${new Date(i.timestamp).toLocaleDateString('th-TH')}</td><td class="p-2 border">${i.activity}</td><td class="p-2 border">${i.school}</td><td class="p-2 border text-center">${i.count}</td><td class="p-2 border text-xs">${i.studentList}</td></tr>`).join(''); else tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center">ไม่พบข้อมูล</td></tr>'; }
+        async function loadCertificateOptions() { const res = await callAPI('get_user_applications', { username: currentUser.username }); if(res && res.success) document.getElementById('cert-download-select').innerHTML = '<option value="">เลือกรายการ</option>' + [...new Set(res.data.map(i => i.activity))].map(a => `<option value="${a}">${a}</option>`).join(''); }
+        function checkInWithGPS() { 
+            const status = document.getElementById('gps-status'); status.innerText = "กำลังค้นหาพิกัด...";
+            if (navigator.geolocation) { navigator.geolocation.getCurrentPosition(async (pos) => { const lat = pos.coords.latitude; const long = pos.coords.longitude; status.innerText = `พิกัด: ${lat.toFixed(5)}, ${long.toFixed(5)}`; await callAPI('check_in', { username: currentUser.username, activity: document.getElementById('checkin-activity').value, lat, long }); Swal.fire('ลงทะเบียนสำเร็จ', '', 'success'); }); } 
+        }
+        function previewCertificate(mode) {
+            const name = currentUser.role === 'participant' ? currentUser.fullname : "ตัวอย่าง";
+            const activity = document.getElementById('cert-download-select').value || "กิจกรรมตัวอย่าง";
+            printBatch(name, activity, mode, 'เข้าร่วม', ''); 
+        }
+
+    </script>
+</body>
+</html>
